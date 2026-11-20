@@ -1173,10 +1173,21 @@ async function startServer() {
 }
 
 async function stopServer() {
-  await bot.destroy();
+  // Free the port first, and don't wait for open connections (the window's
+  // keep-alive sockets, an <audio> stream): close() alone waits for all of
+  // them to end. Dropping them also fires res 'close', which kills the
+  // yt-dlp processes tied to in-flight requests.
   if (httpServer) {
-    await new Promise(resolve => httpServer.close(resolve));
+    const server = httpServer;
     httpServer = null;
+    const closed = new Promise(resolve => server.close(resolve));
+    server.closeAllConnections();
+    await closed;
+  }
+  try {
+    await bot.destroy();
+  } catch (err) {
+    console.error('Erro ao encerrar bot Discord:', err.message);
   }
 }
 

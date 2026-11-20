@@ -130,7 +130,21 @@ function getIcon() {
 // ---------------------------------------------------------------------------
 // App lifecycle
 // ---------------------------------------------------------------------------
+// One instance only: a second launch would fail on the busy port. Instead it
+// exits and the running instance brings its window to the front.
+if (!app.requestSingleInstanceLock()) {
+  app.exit(0);
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  });
+}
+
 app.whenReady().then(async () => {
+  if (!app.hasSingleInstanceLock()) return;
   // Redirect config storage to the proper user-data folder so that a
   // packaged install doesn't try to write next to the .exe / .asar.
   process.env.SOUNDBOT_CONFIG_DIR = app.getPath('userData');
@@ -195,21 +209,36 @@ app.on('activate', () => {
   }
 });
 
-app.on('before-quit', async (e) => {
+// Max time the graceful shutdown may take before the process is forced out —
+// a hung Discord disconnect must never leave the app (and port) alive.
+const SHUTDOWN_TIMEOUT_MS = 5000;
+let shuttingDown = false;
+
+app.on('before-quit', (e) => {
   if (app._cleanupDone) return;
   e.preventDefault();
   // Quit can come from outside the tray menu (Cmd+Q, OS logout...). Without
   // this the window's 'close' handler would cancel it and leave the window up
   // with the server already stopped.
   app.isQuitting = true;
+  if (shuttingDown) return;
+  shuttingDown = true;
 
-  try {
-    const { stopServer } = require('./server');
-    await stopServer();
-  } catch {
-    // ignore — server/bot may not have been initialised
-  }
+  const { stopServer } = require('./server');
+  const cleanup = Promise.resolve().then(stopServer).catch(err => {
+    console.error('Erro ao encerrar o servidor:', err.message);
+  });
+  const timeout = new Promise(resolve => setTimeout(resolve, SHUTDOWN_TIMEOUT_MS));
 
-  app._cleanupDone = true;
-  app.quit();
+  Promise.race([cleanup, timeout]).finally(() => {
+    app._cleanupDone = true;
+    // exit() instead of quit(): ends the process right away, even if some
+    // handle (socket, timer, child pipe) would otherwise keep it running.
+    app.exit(0);
+  });
 });
+
+// Terminal Ctrl+C, `kill`, session logout: go through the same cleanup
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(signal, () => app.quit());
+}

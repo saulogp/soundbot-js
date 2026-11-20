@@ -100,7 +100,8 @@ soundbot/
 
 - Janela unica com tray (minimiza ao fechar, double-click restaura)
 - `SOUNDBOT_CONFIG_DIR` → `app.getPath('userData')` para nao escrever ao lado do .exe
-- Graceful shutdown do bot no `before-quit`
+- Graceful shutdown no `before-quit`: `stopServer()` libera a porta na hora (`closeAllConnections()`, que tambem mata os yt-dlp das requests abertas) e depois destroi o bot; o processo sai com `app.exit(0)`, forcado apos 5 s se o Discord travar. SIGINT/SIGTERM/SIGHUP passam pelo mesmo caminho
+- Instancia unica (`requestSingleInstanceLock`): abrir de novo foca a janela existente em vez de falhar na porta 3000
 - No Linux fechar a janela encerra o app (bandeja nem sempre existe, ex.: GNOME)
 - `preload.js` expoe `window.soundbotDesktop.pickDirectory()` → IPC `pick-directory` → `dialog.showOpenDialog`. O handler so atende a pagina do proprio app (origem `http://localhost:PORT`), ja que o preload tambem roda no OAuth do Discord. No navegador (sem `window.soundbotDesktop`) o botao "Procurar…" abre um navegador de pastas no proprio modal, alimentado por `GET /api/fs/directories?path=` (`requireAuth`; lista so nomes de subpastas, sem arquivos nem pastas ocultas; nao fica preso ao `audioDir` de proposito — mesma confianca do `PUT /api/config/directory`). O campo de texto continua valendo nos dois modos
 - Builds passam por `scripts/build.js`, que troca o binario do `ffmpeg-static` pelo do SO alvo em build cruzado e restaura depois
