@@ -676,7 +676,7 @@ app.post('/api/audios', requireAuth, upload.single('audio'), (req, res) => {
 });
 
 // Validate the optional section (start/end) of a YouTube download. Both or
-// neither. Returns the yt-dlp --download-sections value, or null.
+// neither. Returns { start, duration } in seconds, or null.
 function parseSection(start, end) {
   const hasStart = start != null && String(start).trim() !== '';
   const hasEnd = end != null && String(end).trim() !== '';
@@ -686,7 +686,7 @@ function parseSection(start, end) {
   const e = parseTimecode(end);
   if (s == null || e == null) throw new ApiError(400, 'Trecho inválido (use mm:ss)');
   if (e <= s) throw new ApiError(400, 'O fim do trecho deve ser maior que o início');
-  return `*${String(start).trim()}-${String(end).trim()}`;
+  return { start: s, duration: e - s };
 }
 
 const YT_DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000;
@@ -766,7 +766,10 @@ app.post('/api/audios/youtube', requireAuth, async (req, res) => {
     '-o', path.join(TEMP_DIR, `${tmpId}.%(ext)s`)
   ];
   if (ffDir) args.push('--ffmpeg-location', ffDir);
-  if (section) args.push('--download-sections', section, '--force-keyframes-at-cuts');
+  // Trim locally while converting to mp3. --download-sections would make
+  // ffmpeg fetch the section over the network, and the static ffmpeg build
+  // segfaults on DNS lookups on some Linux systems (exit code -11).
+  if (section) args.push('--postprocessor-args', `ExtractAudio:-ss ${section.start} -t ${section.duration}`);
   args.push('--', url);
 
   try {
